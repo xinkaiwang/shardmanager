@@ -288,6 +288,15 @@ shardmgr 环境变量：`API_PORT`(8081)、`METRICS_PORT`(9091)、`LOG_LEVEL`、
 
 `make run` 在 shardmgr 下跑不起来（子代理实测）：它用 `go run` 单文件，缺同包的 `metrics_reporter.go`。用 `make build` 后直接跑二进制。
 
+### 7.0 两种时间风格（2026-11-26 起）
+
+shardmgr 需要 Go 1.25（`go.mod` 的 `go 1.25.0`）。测试有两种驱动时间的方式，不能叠用：
+
+- **synctest 风格（新测试用这个）**：`RunSyncTest(t, func(t, ctx, setup) {...})`（[sync_test_helper_test.go](../services/shardmgr/internal/core/sync_test_helper_test.go)），底层是 [internal/synctime](../services/shardmgr/internal/synctime/synctime.go) 的 `synctime.RunWithSyncTestProvider`。推进时间用 `time.Sleep`，读状态前调 `synctest.Wait()`。必须用传入的 `ctx` 启动 `ServiceState`，测试结束前所有 goroutine 要退出，否则 synctest 报 deadlock 并打印泄漏的栈。范例：[assemble_worker_crash_during_add_synctest_test.go](../services/shardmgr/internal/core/assemble_worker_crash_during_add_synctest_test.go)。
+- **FakeTime 风格（47 个旧测试）**：见 7.1。靠在途工作计数判断静默，有已知的漏记窗口。
+
+为什么有两种、实测对比：[research/2026-11-26-solver-group-flaky](../research/2026-11-26-solver-group-flaky/notes.md)。
+
 ### 7.1 core 的测试设施【代】
 
 全在 [fake_time_helper_test.go](../services/shardmgr/internal/core/fake_time_helper_test.go)（`assemble_helper_test.go` 是空壳）。
@@ -334,7 +343,7 @@ setup.RunWith(func() {
 >   - `checkWorkerOnTimeout` 状态有变化时补 `signalAll`；`IsGoodMoveTarget` 去掉 `draining_candidate`。语义：宽限期（`GracePeriodSecBeforeDrain`）内在途 move 继续等，过了就失效。
 >   - minion 失败时触发 `reCreateSnapshotBatchManager`，两份快照回到现状。失败的 move 不回滚，已执行的动作留在 ss 里交给 solver。
 >   - A9 的 a 分支在只修前一半时复现了：move 失败后下一次 `annualCheck` 报 `found diffs` 并 `os.Exit(1)`。差异在 current 快照（重建的含 `CAS_Unknown` 的半成品 assignment，增量维护的不含）。
-> - 已知偶发失败，与以上改动无关：`solver.TestSolverGroup_Basic`（"应该生成了至少一个提案"），在未改动的基线上 40 次跑出 1 次。原因未查。
+> - `solver.TestSolverGroup_Basic` 的偶发失败已查明并修复（2026-11-26）：虚拟钟的静默计数原先只覆盖 krunloop，看不见 solver 线程池里的任务，10 个虚拟秒几百微秒真实时间就跑完。`ThreadPool` 现已计入 in-flight 计数。详见 [research/2026-11-26-solver-group-flaky](../research/2026-11-26-solver-group-flaky/notes.md)。
 
 **A10. worker 在 AddShard 等待期间崩溃，minion 永不结束**【实测，已修】
 复现测试：[assemble_worker_crash_during_add_test.go](../services/shardmgr/internal/core/assemble_worker_crash_during_add_test.go)。以下是修复前的观察。worker 崩溃后 5s / 30s / 60s / 120s 观察，`len(ss.AllMoves)` 始终为 1；60s 时 worker 和 assignment 都已被硬删，move 仍在。
