@@ -100,7 +100,7 @@ func TestAssembleFakeSolver(t *testing.T) {
 			move := costfunc.NewAssignMove(replicaFullId, data.AssignmentId("as1"), workerFullId)
 			proposal := costfunc.NewProposal(ctx, "TestAssembleFakeSolver", costfunc.Gain{HardScore: 1}, setup.FakeSnapshotListener.snapshot.SnapshotId)
 			proposal.Move = move
-			ss.ProposalQueue.Push(ctx, proposal)
+			ss.EnqueueProposal(ctx, proposal)
 		}
 
 		// Step 5: 等待accept (接受提案)

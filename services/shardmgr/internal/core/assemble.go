@@ -19,7 +19,7 @@ func AssembleSsAll(ctx context.Context, name string) *ServiceState { // name is 
 	ss.Init(ctx) // it_ = init trace
 
 	// solverGroup
-	sg := solver.NewSolverGroup(ctx, ss.GetSnapshotFutureForClone(ctx), ss.ProposalQueue.Push)
+	sg := solver.NewSolverGroup(ctx, ss.GetSnapshotFutureForClone(ctx), ss.EnqueueProposal)
 	sg.AddSolver(ctx, solver.NewSoftSolver())
 	sg.AddSolver(ctx, solver.NewAssignSolver())
 	sg.AddSolver(ctx, solver.NewUnassignSolver())

@@ -586,6 +586,9 @@ func (ws *WorkerState) checkWorkerOnTimeout(ctx context.Context, ss *ServiceStat
 	} else {
 		ss.FlushWorkerState(ctx, ws.GetWorkerFullId(), ws, FS_Most, dirty.String())
 	}
+	// 定时器推进的状态变化同样要唤醒等在 SignalBox 上的 minion。此前只有 eph 事件会 signal：
+	// worker 崩溃后 minion 在 graceful_period 被唤醒一次，之后一路到硬删都无人再叫醒它。
+	ws.signalAll(ctx, "checkWorkerOnTimeout:"+dirty.String())
 	for _, move := range passiveMoves {
 		ss.ModifySnapshot(ctx, move.Apply, move.Signature())
 	}

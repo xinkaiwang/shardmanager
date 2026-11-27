@@ -132,9 +132,11 @@ func (c *CougarImpl) ephPath() string {
 	return fmt.Sprintf("/smg/eph/%s:%s", c.workerInfo.WorkerId, c.workerInfo.SessionId)
 }
 
-// etcd path is "/smg/pilot/{worker_id}"
+// pilotPath 必须与 shardmgr 写入的 key 逐字节一致（shardmgr 侧见 PathManager.FmtPilotPath）：
+// state_in_mem 为 "/smg/pilot/{worker_id}:{session_id}"，state_in_hd 为 "/smg/pilot/{worker_id}"。
 func (c *CougarImpl) pilotPath() string {
-	return fmt.Sprintf("/smg/pilot/%s", c.workerInfo.WorkerId)
+	workerFullId := data.NewWorkerFullId(c.workerInfo.WorkerId, c.workerInfo.SessionId, c.workerInfo.StatefulType)
+	return "/smg/pilot/" + workerFullId.String()
 }
 
 func (c *CougarImpl) watchPilotNode(ctx context.Context, ch <-chan etcdprov.EtcdKvItem) {
@@ -151,6 +153,11 @@ func (c *CougarImpl) watchPilotNode(ctx context.Context, ch <-chan etcdprov.Etcd
 					slog.Any("worker_id", c.workerInfo.WorkerId),
 					slog.Any("session_id", c.workerInfo.SessionId))
 				stop = true
+				continue
+			}
+			if eve.Key != c.pilotPath() {
+				// etcdprov 只有前缀 watch："/smg/pilot/worker-1" 也会匹配 worker-10 的节点，
+				// 以及同一 worker_id 其它 session 的节点。别人的 pilot 不是给我的指令。
 				continue
 			}
 			if eve.Value == "" {

@@ -50,8 +50,16 @@ func (am *ActionMinion) Run(ctx context.Context, ss *ServiceState) {
 			slog.Any("elapsedMs", elapseMs))
 	}
 	ss.actionProvider.StoreActionNode(ctx, am.moveState.ProposalId, nil)
+	failed := ke != nil
 	ss.VisitServiceState(ctx, func(ss *ServiceState) {
 		delete(ss.AllMoves, am.moveState.ProposalId)
+		if failed {
+			// 失败的 move 不回滚：已执行的动作留在 ss 里，由 solver 基于现状另找出路。
+			// 但两份快照必须回到"现状"——future 在 accept 时已应用了整个 move，current 也
+			// 不含这个 move 半途留下的 assignment。不重建的话 solver 看到的是"move 已成功"
+			// 的世界，且下一次 annualCheck 在没有其它在途 move 时会因差异 os.Exit(1)。
+			ss.reCreateSnapshotBatchManager.TryScheduleInternal(ctx, "moveFailed:"+string(am.moveState.ProposalId))
+		}
 	})
 }
 
@@ -332,7 +340,9 @@ func (workerState *WorkerState) IsGoodMoveTarget() bool {
 	switch workerState.State {
 	case data.WS_Online_healthy, data.WS_Online_shutdown_req:
 		return true
-	case data.WS_Offline_graceful_period, data.WS_Offline_draining_candidate:
+	case data.WS_Offline_graceful_period:
+		// 宽限期内 worker 可能回来（GracePeriodSecBeforeDrain），在途 move 继续等。
+		// 宽限期一过进入 draining_candidate，即认定它不会回来，move 失效。
 		return true
 	default:
 		return false

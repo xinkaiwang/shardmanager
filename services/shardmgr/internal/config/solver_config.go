@@ -90,11 +90,9 @@ func (sc *SolverConfig) ToJsonObj() *smgjson.SolverConfigJson {
 }
 
 func BaseSolverConfigFromJson(ssc *smgjson.BaseSolverConfigJson) BaseSolverConfig {
-	cfg := BaseSolverConfig{
-		SolverEnabled: false,
-		RunPerMinute:  10,
-		ExplorePerRun: 10,
-	}
+	// 未写的字段取 NewBaseSolverConfig 的默认值，与整段 solver_config 缺失时一致。
+	// 此前这里 SolverEnabled 初值为 false：只写了一个子段来调参，另外两个 solver 就被静默禁用。
+	cfg := NewBaseSolverConfig()
 	if ssc == nil {
 		return cfg
 	}

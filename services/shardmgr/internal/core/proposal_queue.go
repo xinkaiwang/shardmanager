@@ -22,6 +22,19 @@ func NewProposalQueue(ss *ServiceState, maxQueueSize int) *ProposalQueue {
 	}
 }
 
+// EnqueueProposal 是 runloop 之外（solver 线程、测试）提交提案的唯一入口。
+// ProposalQueue 及队列中的 Proposal 没有锁，只允许 runloop 触碰；这里把 Push
+// 投进 runloop 并等结果，调用方阻塞到 runloop 处理完为止。
+// 不得在 runloop 内调用（会自己等自己）——runloop 内直接用 ss.ProposalQueue.Push。
+func (ss *ServiceState) EnqueueProposal(ctx context.Context, p *costfunc.Proposal) common.EnqueueResult {
+	var result common.EnqueueResult
+	ss.PostActionAndWait(func(ss *ServiceState) {
+		result = ss.ProposalQueue.Push(ctx, p)
+	}, "EnqueueProposal")
+	return result
+}
+
+// Push: must be called in runloop. 从其它 goroutine 提交请用 ss.EnqueueProposal。
 func (pq *ProposalQueue) Push(ctx context.Context, p *costfunc.Proposal) common.EnqueueResult {
 	// drop if proposal gain is not enough
 	if !p.GetEfficiency().IsGreaterThan(costfunc.NewGain(0, 0)) {
